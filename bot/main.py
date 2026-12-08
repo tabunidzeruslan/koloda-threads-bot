@@ -1933,9 +1933,57 @@ class Bot:
         log("план:", " ".join(f"{hhmm(x['at'])}={x['status']}" for x in self.slots()), "| постів:", len(self.s["posts"]))
 
 
+def stats_report(bot, s) -> None:
+    """Read-only: account totals, followers history, every recent post with its metrics."""
+    out = []
+    th = bot.th
+    if not th:
+        print("no threads token"); return
+    now = int(time.time())
+    for days in (7, 14, 30):
+        try:
+            out.append(f"ACCOUNT {days}d: {th.account_stats(now - days * 86400, now)}")
+        except Exception as e:
+            out.append(f"ACCOUNT {days}d error: {net.scrub(str(e))[:200]}")
+    try:
+        out.append(f"FOLLOWERS now: {th.followers()}")
+    except Exception as e:
+        out.append(f"FOLLOWERS error: {net.scrub(str(e))[:200]}")
+    for bd in ("country", "city"):
+        try:
+            d = th._get("me/threads_insights", metric="follower_demographics", breakdown=bd)
+            out.append(f"DEMO {bd}: {json.dumps(d, ensure_ascii=False)[:1500]}")
+        except Exception as e:
+            out.append(f"DEMO {bd} error: {net.scrub(str(e))[:200]}")
+    out.append("FOLLOWERS history: " + " ".join(f"{x['d'][5:]}={x['n']}" for x in s.get("followers", [])))
+    for x in s.get("learn_log", [])[-5:]:
+        out.append(f"LEARN {x['d']}: {x['summary'][:400]}")
+    out.append("LEARNINGS: " + json.dumps(s.get("learnings", []), ensure_ascii=False)[:1500])
+    bot_ids = {p.get("id"): p for p in s.get("posts", [])}
+    out.append(f"BOT posts in state: {len(s.get('posts', []))}; paused={s.get('paused')} freedom={s.get('freedom')}")
+    try:
+        posts = th.my_posts(100)
+    except Exception as e:
+        posts = []
+        out.append(f"POSTS error: {net.scrub(str(e))[:200]}")
+    out.append("POSTS (time | views likes replies reposts quotes | bot? rubric tag | text)")
+    for p in posts:
+        try:
+            m = th.post_stats(p["id"])
+        except Exception as e:
+            m = {"err": net.scrub(str(e))[:60]}
+        b = bot_ids.get(p["id"])
+        mark = f"BOT {b.get('rubric') or ''} {b.get('slot') or ''} tag={b.get('tag') or '-'}" if b else "manual"
+        txt = (p.get("text") or "").replace("\n", " / ")
+        out.append(f"{p.get('timestamp', '')[:16]} | {m.get('views')} {m.get('likes')} {m.get('replies')} "
+                   f"{m.get('reposts')} {m.get('quotes')} | {mark} | {txt}")
+    for line in out:
+        print(line, flush=True)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", default="tick", choices=["tick", "selftest", "preview", "trends", "hype", "draw", "deploy"])
+    ap.add_argument("--task", default="tick", choices=["tick", "selftest", "preview", "trends", "hype", "draw", "deploy", "stats"])
     ap.add_argument("--state", default=".state/state.json")
     ap.add_argument("--n", type=int, default=3)
     a = ap.parse_args(argv)
@@ -1955,6 +2003,9 @@ def main(argv=None) -> int:
               threads_secret=th_token, enc_key=enc_key, chat_id_env=net.env("TELEGRAM_CHAT_ID"),
               persist=lambda: st.save(a.state, s, enc_key if enc_key != "no-key" else ""))
     cf_acc, cf_tok = net.env("CF_ACCOUNT_ID"), clean_token(net.env("CF_API_TOKEN"))
+    if a.task == "stats":  # read-only diagnostics into the run log; state is not saved
+        stats_report(bot, s)
+        return 0
     if a.task == "deploy":
         try:
             script = (Path(__file__).resolve().parent.parent / "worker" / "worker.js").read_text(encoding="utf-8")

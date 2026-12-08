@@ -10,7 +10,7 @@ on:
       task:
         description: "tick = обычный запуск, selftest = проверка ключей, preview = пробные посты, trends = пост по тренду сейчас, hype = пост на тему из поля topic, draw = картинка на тему topic"
         type: choice
-        options: [tick, selftest, preview, trends, hype, draw, deploy]
+        options: [tick, selftest, preview, trends, hype, draw, deploy, stats]
         default: tick
       n:
         description: "Сколько пробных постов (для preview)"
